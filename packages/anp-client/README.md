@@ -42,13 +42,14 @@ const opened = await openSession(
 const log = await sendEvent(host, identity, opened.sessionId, "offer", {
   currency: "USD",
   term_months: 12,
-  expires_at: "2027-01-01T00:00:00Z",
+  expires_at: "2027-08-01T00:00:00Z",
   line_items: [
     {
       description: "CRM Enterprise seats",
       quantity: 500,
-      unit: "seat/year",
+      unit: "seat",
       unit_price: 1200,
+      price_period: "year", // month, year or once
       currency: "USD",
     },
   ],

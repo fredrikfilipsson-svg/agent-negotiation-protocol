@@ -32,7 +32,7 @@ const VENDOR_AGENT_ITEMS: ChecklistItem[] = [
     ref: "§4",
   },
   {
-    text: "Validates offers against offer.schema.json before sending them.",
+    text: "Validates offers against offer.schema.json before sending them, and says on every line what the price pays for: month, year or once.",
     ref: "§5.2",
   },
   {
@@ -55,7 +55,7 @@ const BUYER_HOST_ITEMS: ChecklistItem[] = [
     ref: "§4",
   },
   {
-    text: "Serves the endpoints of section 6 with the uniform error shape, and validates every payload against the schema for its kind.",
+    text: "Serves the endpoints of section 6 with the uniform error shape, and validates every payload against the schema for its kind. Refuses an offer that has expired or contradicts itself.",
     ref: "§6",
   },
   {

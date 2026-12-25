@@ -145,14 +145,21 @@ def send_event(
     session_id: str,
     kind: str,
     payload: Any,
+    idempotency_key: str | None = None,
 ) -> dict[str, Any]:
     """Append an event (section 6.3), signed with the authorship
-    signature over the canonical payload hash. Returns the updated log."""
+    signature over the canonical payload hash. Returns the updated log.
+
+    Pass an ``idempotency_key`` (8 to 100 characters, no spaces) to make a
+    repeated send safe: the same key with the same event appends it once."""
     payload_hash = sha256_hex(canonical_json(payload))
     signature = sign(identity, authorship_string(kind, payload_hash))
     url = _join(host, f"api/agent/v1/sessions/{session_id}/events")
     path = urlsplit(url).path
-    body = json.dumps({"kind": kind, "payload": payload, "signature": signature})
+    event = {"kind": kind, "payload": payload, "signature": signature}
+    if idempotency_key is not None:
+        event["idempotency_key"] = idempotency_key
+    body = json.dumps(event)
     headers = {
         "content-type": "application/json",
         **signed_headers(identity, "POST", path, body),

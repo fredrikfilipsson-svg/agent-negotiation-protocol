@@ -24,11 +24,11 @@ const GUARANTEES = [
   },
   {
     title: "Structured offers",
-    body: "Offers and counter-offers are strict JSON with line items, quantities, unit prices, term and expiry, so both sides can parse, compare, and audit them mechanically.",
+    body: "Offers and counter-offers are strict JSON with line items, quantities, prices per month, year or once, term and expiry, so both sides can parse, compare, and audit them mechanically.",
   },
   {
     title: "A verifiable log",
-    body: "Every event appends to a SHA-256 hash chain. Either side can re-verify the whole log at any time; neither side, including the host, can rewrite history undetected.",
+    body: "Every event appends to a SHA-256 hash chain. Either side can re-verify the whole log at any time. Each side keeps its own copy, and a log that no longer matches the copy was changed.",
   },
 ] as const;
 
@@ -66,7 +66,8 @@ export default function HomePage() {
           ANP lets a vendor&rsquo;s selling agent and a buyer&rsquo;s
           negotiation agent conduct a negotiation over HTTPS with signed
           identity, an explicit mandate exchange, structured offers, and a
-          hash chained session log that neither side can rewrite undetected.
+          hash chained session log that both sides can check against their own
+          copy.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           <Link

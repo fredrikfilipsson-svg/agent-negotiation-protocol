@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const MOCK_HOST = "http://localhost:8787";
 
-test("the buyer host harness passes 10 of 10 against the mock host", async ({
+test("the buyer host harness passes 11 of 11 against the mock host", async ({
   page,
 }) => {
   await page.goto("/conformance");
@@ -10,7 +10,7 @@ test("the buyer host harness passes 10 of 10 against the mock host", async ({
   await page.getByRole("button", { name: "Run the harness" }).click();
 
   // The harness makes a dozen real signed requests; give it room.
-  await expect(page.getByText("10 passed, 0 failed, 0 skipped.")).toBeVisible({
+  await expect(page.getByText("11 passed, 0 failed, 0 skipped.")).toBeVisible({
     timeout: 60_000,
   });
   await expect(

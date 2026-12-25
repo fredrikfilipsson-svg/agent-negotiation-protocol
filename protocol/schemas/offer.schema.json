@@ -8,7 +8,7 @@
   "properties": {
     "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
     "term_months": { "type": "integer", "minimum": 1, "maximum": 120 },
-    "expires_at": { "type": "string", "format": "date-time" },
+    "expires_at": { "type": "string", "format": "date-time", "description": "With a zone, and still ahead when the offer arrives." },
     "line_items": {
       "type": "array",
       "minItems": 1,
@@ -16,19 +16,20 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["description", "quantity", "unit", "unit_price", "currency"],
+        "required": ["description", "quantity", "unit", "unit_price", "price_period", "currency"],
         "properties": {
           "sku": { "type": "string", "maxLength": 80 },
           "description": { "type": "string", "minLength": 1, "maxLength": 300 },
           "quantity": { "type": "number", "exclusiveMinimum": 0, "maximum": 10000000 },
           "unit": { "type": "string", "minLength": 1, "maxLength": 40 },
           "unit_price": { "type": "number", "minimum": 0, "maximum": 1000000000 },
-          "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+          "price_period": { "enum": ["month", "year", "once"], "description": "What one unit_price pays for." },
+          "currency": { "type": "string", "pattern": "^[A-Z]{3}$", "description": "The same code as the offer's own currency." },
           "term_months": { "type": "integer", "minimum": 1, "maximum": 120 }
         }
       }
     },
-    "total_annual": { "type": "number", "minimum": 0 },
+    "total_annual": { "type": "number", "minimum": 0, "description": "Optional. A year of the month and year lines, as they add up; once lines stay out." },
     "conditions": {
       "type": "array",
       "maxItems": 20,

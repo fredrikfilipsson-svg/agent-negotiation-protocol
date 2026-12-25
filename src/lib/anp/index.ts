@@ -29,6 +29,13 @@ export {
   verifySignature,
 } from "./signing";
 export {
+  type Offer,
+  type OfferLineItem,
+  type PricePeriod,
+  offerProblem,
+  offerTotals,
+} from "./offer";
+export {
   type AnpEvent,
   type ChainVerification,
   type CheckName,

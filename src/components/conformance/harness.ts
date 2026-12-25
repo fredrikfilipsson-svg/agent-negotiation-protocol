@@ -54,13 +54,14 @@ const ENVELOPE = {
 const VALID_OFFER = {
   currency: "USD",
   term_months: 12,
-  expires_at: "2027-01-01T00:00:00Z",
+  expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
   line_items: [
     {
       description: "Conformance test item",
       quantity: 1,
       unit: "unit",
       unit_price: 100,
+      price_period: "year",
       currency: "USD",
     },
   ],
@@ -434,7 +435,42 @@ export async function runConformance(
     }
   })();
 
-  // 10. A valid offer appends and the whole chain verifies.
+  // 10. An offer whose price can be read two ways, or that is over, is refused.
+  await (async () => {
+    const id = "offer-contradictions";
+    const title = "An offer without a price period, with an expired date, or with a total that does not add up is rejected";
+    const ref = "§5.2";
+    const me = getIdentity();
+    const sid = getSessionId();
+    if (!me || !sid) {
+      return push({ id, title, ref, status: "skip", detail: "no open session" });
+    }
+    try {
+      const { price_period: _dropped, ...unclear } = VALID_OFFER.line_items[0];
+      const bad: Array<[string, unknown]> = [
+        ["no price_period", { ...VALID_OFFER, line_items: [unclear] }],
+        ["an expires_at that has passed", { ...VALID_OFFER, expires_at: "2026-01-01T00:00:00Z" }],
+        ["a total_annual that is not the sum", { ...VALID_OFFER, total_annual: 1200 }],
+      ];
+      const accepted: string[] = [];
+      for (const [name, payload] of bad) {
+        const payloadHash = await sha256Hex(canonicalJson(payload));
+        const signature = await sign(me.privateKey, authorshipString("offer", payloadHash));
+        const body = JSON.stringify({ kind: "offer", payload, signature });
+        const res = await rawSignedRequest(host, me, "POST", `/api/agent/v1/sessions/${sid}/events`, { body });
+        if (res.ok) accepted.push(name);
+      }
+      push(
+        accepted.length > 0
+          ? { id, title, ref, status: "fail", detail: `the host accepted an offer with ${accepted.join(", and one with ")}` }
+          : { id, title, ref, status: "pass", detail: `${bad.length} of ${bad.length} rejected` },
+      );
+    } catch (err) {
+      push({ id, title, ref, status: "fail", detail: `request failed: ${(err as Error).message}` });
+    }
+  })();
+
+  // 11. A valid offer appends and the whole chain verifies.
   await (async () => {
     const id = "chain-verifies";
     const title = "After a valid offer, the full log verifies: hashes, linkage, and signatures";

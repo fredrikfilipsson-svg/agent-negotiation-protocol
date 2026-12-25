@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { type Offer, offerProblem, type PricePeriod } from "@/lib/anp";
 import { formatErrors, validateOffer } from "./validation";
 
 interface LineItemDraft {
@@ -9,6 +10,7 @@ interface LineItemDraft {
   quantity: string;
   unit: string;
   unit_price: string;
+  price_period: PricePeriod;
 }
 
 function defaultExpiry(): string {
@@ -41,6 +43,7 @@ function buildOffer(
       quantity: item.quantity === "" ? undefined : Number(item.quantity),
       unit: item.unit,
       unit_price: item.unit_price === "" ? undefined : Number(item.unit_price),
+      price_period: item.price_period,
       currency,
     })),
     conditions:
@@ -76,8 +79,9 @@ export function OfferComposer({
       sku: "CRM-ENT",
       description: "CRM Enterprise seats",
       quantity: "500",
-      unit: "seat/year",
+      unit: "seat",
       unit_price: "1200",
+      price_period: "year",
     },
   ]);
   const [conditions, setConditions] = useState("Net 30 payment");
@@ -90,8 +94,11 @@ export function OfferComposer({
     () => buildOffer(currency, termMonths, expiresAt, items, conditions, notes),
     [currency, termMonths, expiresAt, items, conditions, notes],
   );
-  const offerValid = useMemo(() => validateOffer(offer), [offer]);
-  const offerErrors = offerValid ? [] : formatErrors(validateOffer.errors);
+  const offerErrors = useMemo(() => {
+    if (!validateOffer(offer)) return formatErrors(validateOffer.errors);
+    const problem = offerProblem(offer as unknown as Offer);
+    return problem ? [problem] : [];
+  }, [offer]);
 
   const setItem = (index: number, patch: Partial<LineItemDraft>) => {
     setItems((prev) =>
@@ -166,7 +173,7 @@ export function OfferComposer({
                 {items.map((item, i) => (
                   <div
                     key={i}
-                    className="grid grid-cols-2 gap-2 rounded-md border border-line p-2 sm:grid-cols-5"
+                    className="grid grid-cols-2 gap-2 rounded-md border border-line p-2 sm:grid-cols-6"
                   >
                     <input
                       aria-label={`line item ${i + 1} sku`}
@@ -199,17 +206,31 @@ export function OfferComposer({
                       value={item.unit}
                       onChange={(e) => setItem(i, { unit: e.target.value })}
                     />
+                    <input
+                      aria-label={`line item ${i + 1} unit price`}
+                      placeholder="unit_price"
+                      inputMode="decimal"
+                      className={inputClass}
+                      value={item.unit_price}
+                      onChange={(e) =>
+                        setItem(i, { unit_price: e.target.value })
+                      }
+                    />
                     <div className="flex gap-1">
-                      <input
-                        aria-label={`line item ${i + 1} unit price`}
-                        placeholder="unit_price"
-                        inputMode="decimal"
+                      <select
+                        aria-label={`line item ${i + 1} price period`}
                         className={inputClass}
-                        value={item.unit_price}
+                        value={item.price_period}
                         onChange={(e) =>
-                          setItem(i, { unit_price: e.target.value })
+                          setItem(i, {
+                            price_period: e.target.value as PricePeriod,
+                          })
                         }
-                      />
+                      >
+                        <option value="month">per month</option>
+                        <option value="year">per year</option>
+                        <option value="once">once</option>
+                      </select>
                       {items.length > 1 ? (
                         <button
                           type="button"
@@ -238,6 +259,7 @@ export function OfferComposer({
                       quantity: "1",
                       unit: "unit",
                       unit_price: "0",
+                      price_period: "year",
                     },
                   ])
                 }
@@ -290,7 +312,7 @@ export function OfferComposer({
 
             <button
               type="button"
-              disabled={!offerValid || busy}
+              disabled={offerErrors.length > 0 || busy}
               onClick={() => onSendOffer(offer)}
               className="rounded-md bg-accent px-4 py-2 text-xs font-medium text-canvas transition-opacity hover:opacity-90 disabled:opacity-50"
             >
