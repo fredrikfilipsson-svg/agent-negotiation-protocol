@@ -1,0 +1,7 @@
+// The marks of the sample's invented companies. A real company shows the first letter of its name: this program ships
+// nobody's logo. A mark follows the web domain that signed, never the name the other side gives itself.
+const SAMPLE = new Set("acornstore alarmwren apicurlew backhollow bastionelm blendcairn boardteasel bookbarley bugwhimbrel buildnettle buyhawthorn callsiskin cardwagtail chartwillow chatbuntle cirrusford clientholm codepippin columbrel crateheron depdunnock desklantern dialdotterel draftjuniper dropwillet edgewren filerook findosier flawfinch foldertarn forgeotter frostquarry gateheron greetavocet gridcomfrey harborpebble helpfulmar jobmarten lakewhistle leadbunting ledgerholm loghazel loginoak logthrush machinyew mailbarbet meetlinnet mergemallow meridunal meshkestrel metricdove modelmoss netsorrel nimbuswell notewhin officeden pagehyssop patchbarrow paydunlin peoplemere pixelwold pollmelilot privetlock querylark quickhutch receiptern reedcap remotarn reportgorse rolespruce rowanlake scanplover shiftmarram shopyarrow signgrebe sketchcampion skyharrow staffbryony stonecrate stratolund streamthicket surveytansy tablesedge talonmoor tasklapwing teamcowslip terraplinth ticketalder tillwarbler tracefennel tunnelyew vaultwick vesselwick wagepoppy wardthistle watchbramble".split(" "));
+export const logoOf = (domain) => {
+  const name = domain.endsWith(".localhost") ? domain.slice(0, -10) : null;
+  return name && SAMPLE.has(name) ? `/logos/${name}.svg` : null;
+};

@@ -6,8 +6,27 @@ agent conduct a commercial negotiation over HTTPS with signed identity,
 mandate exchange, structured offers, and a mutually verifiable hash chained
 session log.
 
-This repository contains:
+## Try it: the negotiation lock
 
+![Ninety-five negotiations on one map](lock/docs/map.png)
+
+Your AI negotiates. A lock outside the AI holds your price limits and your
+signing key, and a person approves the deal. It runs on your own computer and
+needs only [Node 22](https://nodejs.org):
+
+```bash
+cd lock
+node src/cli.js demo
+```
+
+The lock is a preview, not for real deals, and it speaks its own draft rules
+([lock/RULES.md](lock/RULES.md)), not ANP/0.1. Start with
+[lock/README.md](lock/README.md).
+
+## What is in this repository
+
+- **`lock/`** the negotiation lock: the program, its window, its rules, its
+  tests, and a kit in Python that checks records.
 - **`protocol/`** the authoritative spec (`SPEC.md`), the three JSON schemas,
   the example session log, and the MIT license. This directory is the single
   source of truth; the site renders these files at build time and never keeps

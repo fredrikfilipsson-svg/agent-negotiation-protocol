@@ -1,0 +1,17 @@
+{
+  "name": "negotiation-lock",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Holds an AI agent's price limits and signing key outside the AI, and lets a person approve the deal. Preview, not for real deals.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "negotiation-lock": "./src/cli.js" },
+  "exports": { ".": "./src/index.js" },
+  "files": ["src", "ui", "vectors", "README.md", "RULES.md", "LICENSE"],
+  "scripts": {
+    "demo": "node src/cli.js demo",
+    "test": "node --test test/*.test.js",
+    "prove": "node test/prove.js"
+  }
+}

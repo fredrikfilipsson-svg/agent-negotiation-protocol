@@ -1,0 +1,4 @@
+* text=auto
+lock/** text eol=lf
+lock/**/*.png binary
+lock/**/*.woff2 binary
