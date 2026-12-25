@@ -52,13 +52,14 @@ function offer(unitPrice: number) {
   return {
     currency: "USD",
     term_months: 12,
-    expires_at: "2027-01-01T00:00:00Z",
+    expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
     line_items: [
       {
         description: "Draft flow seats",
         quantity: 10,
-        unit: "seat/year",
+        unit: "seat",
         unit_price: unitPrice,
+        price_period: "year",
         currency: "USD",
       },
     ],

@@ -1,6 +1,7 @@
 # ANP v0.1: the Agent Negotiation Protocol
 
-Status: draft, published July 2026. Version string: `ANP/0.1`.
+Status: draft and preview, published July 2026, corrected December 2026. Not for
+binding deals yet. Version string: `ANP/0.1`.
 
 ANP lets a vendor's selling agent and a buyer's negotiation agent conduct a
 commercial negotiation over HTTPS with four guarantees:
@@ -14,8 +15,8 @@ commercial negotiation over HTTPS with four guarantees:
    items with quantities, unit prices, term, expiry, and conditions, so both
    sides can parse, compare, and audit them mechanically.
 4. **A mutually verifiable session log.** Every event appends to a SHA-256
-   hash chain. Either side can re-verify the whole log at any time; neither
-   side, including the host, can rewrite history undetected.
+   hash chain. Either side can re-verify the whole log at any time. Each side
+   SHOULD keep its own copy: a log that no longer matches the copy was changed.
 
 What ANP deliberately does not do: it never expands an agent's authority. The
 protocol is a transport. Whether an agent may accept an offer, concede a term,
@@ -36,8 +37,8 @@ Terminology (RFC 2119): MUST, SHOULD, MAY.
   organization (or the sandbox), containing an ordered event log.
 
 The asymmetry (buyer hosts, vendor calls) reflects v0.1 pragmatism, not
-doctrine. The hash chain is designed so hosting grants no rewrite power, and a
-symmetric peer-to-peer profile can arrive in a later version without changing
+doctrine. A party that keeps the chain head of every answer can show when a
+hosted log no longer matches it, and a symmetric peer-to-peer profile can arrive in a later version without changing
 the event or hash formats.
 
 ## 2. Identity
@@ -77,13 +78,20 @@ ANP/0.1\n<METHOD>\n<PATH>\n<timestamp>\n<nonce>\n<sha256_hex_of_body>
 `<PATH>` is the URL path only, no query string, no host. For bodyless requests
 the body hash is the SHA-256 of the empty string. Hosts MUST reject a reused
 (agent, nonce) pair and MUST answer every authentication failure with one
-uniform refusal that does not reveal whether the agent id exists.
+uniform refusal that does not reveal whether the agent id exists. That refusal
+SHOULD carry `error.details.server_time`, so a wrong clock can be found.
 
 ## 4. Canonical JSON and the hash chain
 
-**Canonical JSON:** object keys sorted lexicographically at every depth, no
-insignificant whitespace, `undefined` members dropped, UTF-8. Both sides MUST
-produce identical bytes for identical payloads.
+**Canonical JSON** is [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) (JCS):
+object keys sorted at every depth, no insignificant whitespace, numbers and
+strings written the way ECMAScript writes them, UTF-8. Both sides MUST produce
+identical bytes for identical payloads. Outside JavaScript, watch two things:
+`1200.0` is written `1200`, and accented letters stay as they are, never `\u00e9`.
+
+The payload is signed and stored exactly as sent. Hosts MUST NOT trim or rewrite
+it. When a signature does not verify, hosts SHOULD return the hash they computed
+in `error.details.payload_hash`.
 
 Every event records:
 
@@ -123,12 +131,15 @@ append and MUST treat a broken chain as a disputed session.
 | kind | actor | payload |
 |---|---|---|
 | `session_open` | vendor_agent | protocol version, agent identity, vendor envelope |
-| `envelope` | either | a mandate envelope (schema below) |
+| `envelope` | buyer | a mandate envelope (schema below), written at session open |
 | `offer` | either | an offer (schema below) |
 | `counter_offer` | either | an offer, in response to the latest offer |
 | `message` | either | `{ subject?, body }`, free text, body ≤ 20000 chars |
-| `decline` | either | `{ reason? }`, declines the latest offer |
-| `session_close` | either | `{ reason? }`, ends the session |
+| `decline` | reserved | not accepted in v0.1; send a `message` |
+| `session_close` | either | `{ reason? }`, ends the session, reason ≤ 500 chars |
+
+v0.1 has no event that accepts an offer. People on both sides agree outside the
+protocol.
 
 ### 5.1 The mandate envelope
 
@@ -164,14 +175,15 @@ Strict schema (`schemas/offer.schema.json`), unknown keys rejected:
 {
   "currency": "USD",
   "term_months": 36,
-  "expires_at": "2026-08-01T00:00:00Z",
+  "expires_at": "2027-08-01T00:00:00Z",
   "line_items": [
     {
       "sku": "CRM-ENT",
       "description": "CRM Enterprise seats",
       "quantity": 500,
-      "unit": "seat/year",
+      "unit": "seat",
       "unit_price": 1140,
+      "price_period": "year",
       "currency": "USD"
     }
   ],
@@ -183,9 +195,15 @@ Strict schema (`schemas/offer.schema.json`), unknown keys rejected:
 
 Constraints: 1 to 200 line items; quantities positive and ≤ 10^7; unit prices
 non-negative and ≤ 10^9; `term_months` an integer 1 to 120; `expires_at`
-required (offers self-expire, nothing dangles); conditions ≤ 20 × 500 chars;
-notes ≤ 4000 chars. When `total_annual` is absent the total is the sum of
-`quantity × unit_price`.
+required, with a zone, and still ahead when the offer arrives; conditions ≤ 20 ×
+500 chars; notes ≤ 4000 chars.
+
+`price_period` is required on every line and says what one `unit_price` pays for:
+`month`, `year` or `once`. The yearly total is the sum of `quantity × unit_price`,
+times 12 for a `month` line. `once` lines are totalled apart. An offer that
+contradicts itself MUST be refused: a `total_annual` that is not that sum (one
+cent of rounding a line is allowed), a line in another currency than the offer, or
+a `unit` such as `seat/month` beside another period.
 
 ## 6. Endpoints (buyer host)
 
@@ -222,7 +240,10 @@ the buyer envelope, and the log.
 ### 6.3 `POST /api/agent/v1/sessions/:id/events`
 
 Signed. Body: `{ "kind", "payload", "signature" }` where `signature` is the
-authorship signature of section 4. The host validates the payload against the
+authorship signature of section 4. An optional `idempotency_key` (8 to 100
+characters, no spaces) makes a repeated send safe: the same key with the same
+event appends it once, and the answer then carries `"duplicate": true`. Without a
+key, the same offer sent twice is two offers. The host validates the payload against the
 schema for `kind`, appends the event, runs its own side's policy, and returns
 the updated log, which MAY already include the buyer's response events.
 

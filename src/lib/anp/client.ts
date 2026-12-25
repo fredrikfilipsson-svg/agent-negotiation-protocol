@@ -228,6 +228,9 @@ export async function openSession(
  * its canonical JSON and signed with the authorship signature
  * `ANP/0.1\n<kind>\n<payload_hash>`. Returns the updated log, which may
  * already include the buyer's response events.
+ *
+ * Pass an `idempotencyKey` (8 to 100 characters, no spaces) to make a
+ * repeated send safe: the same key with the same event appends it once.
  */
 export async function sendEvent(
   host: string,
@@ -235,6 +238,7 @@ export async function sendEvent(
   sessionId: string,
   kind: string,
   payload: unknown,
+  options: { idempotencyKey?: string } = {},
 ): Promise<SessionLog> {
   const payloadHash = await sha256Hex(canonicalJson(payload));
   const signature = await sign(
@@ -245,7 +249,12 @@ export async function sendEvent(
     host,
     `api/agent/v1/sessions/${encodeURIComponent(sessionId)}/events`,
   );
-  const body = JSON.stringify({ kind, payload, signature });
+  const body = JSON.stringify({
+    kind,
+    payload,
+    signature,
+    idempotency_key: options.idempotencyKey,
+  });
   const response = await fetch(url, {
     method: "POST",
     headers: {

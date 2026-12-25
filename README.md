@@ -123,6 +123,8 @@ adjustment.
   of SPEC.md sections 2 to 4
 - full chain verification of `protocol/examples/session-log.example.json`,
   which must verify green including every Ed25519 signature
+- the offer rules a schema cannot hold: expired offers, totals that do not
+  add up, a second currency, a unit that names another period
 - tamper scenarios, each failing exactly the check it should
 - the HTTP client's signed headers and error handling, against a stubbed
   `fetch`

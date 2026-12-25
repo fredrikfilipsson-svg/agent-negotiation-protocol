@@ -37,6 +37,34 @@ const validateOffer = ajv.compile(
   JSON.parse(readFileSync(join(schemasDir, "offer.schema.json"), "utf8")),
 );
 
+/** The offer rules of §5.2 a schema cannot hold; the client's copy is src/lib/anp/offer.ts. */
+function offerProblem(offer) {
+  if (Date.parse(offer.expires_at) <= Date.now())
+    return `expires_at has passed: it is ${new Date().toISOString()} here`;
+  for (const [i, line] of offer.line_items.entries()) {
+    const month = /(\/|\bper )\s*(month|mo)\b|\bmonthly\b/i.test(line.unit);
+    const year = /(\/|\bper )\s*(year|yr|annum)\b|\b(yearly|annually)\b/i.test(line.unit);
+    if (month !== year && line.price_period !== (month ? "month" : "year"))
+      return `line_items[${i}] contradicts itself: unit is "${line.unit}" and price_period is "${line.price_period}"`;
+    if (line.currency !== offer.currency) return `line_items[${i}].currency differs from the offer's: one offer carries one currency`;
+  }
+  const { annual } = offerTotals(offer);
+  if (offer.total_annual !== undefined && Math.abs(annual - offer.total_annual) > 0.01 * offer.line_items.length + 1e-6)
+    return `total_annual is ${offer.total_annual} and the lines add up to ${Math.round(annual * 100) / 100} a year`;
+  return null;
+}
+
+/** A year of the month and year lines, and the single payments apart. */
+function offerTotals(offer) {
+  let annual = 0;
+  let once = 0;
+  for (const { quantity, unit_price, price_period } of offer.line_items) {
+    if (price_period === "once") once += quantity * unit_price;
+    else annual += quantity * unit_price * (price_period === "month" ? 12 : 1);
+  }
+  return { annual, once };
+}
+
 /** Validate an event payload against the schema for its kind (§6.3). */
 function payloadError(kind, payload) {
   if (kind === "offer" || kind === "counter_offer") {
@@ -50,7 +78,7 @@ function payloadError(kind, payload) {
       candidate = rest;
     }
     return validateOffer(candidate)
-      ? null
+      ? offerProblem(candidate)
       : `payload does not conform to offer.schema.json: ${ajv.errorsText(validateOffer.errors)}`;
   }
   if (DRAFT && kind === "accept") {
@@ -64,11 +92,6 @@ function payloadError(kind, payload) {
       return "note must be a string of at most 4000 characters";
     return null;
   }
-  if (kind === "envelope") {
-    return validateEnvelope(payload)
-      ? null
-      : `payload does not conform to envelope.schema.json: ${ajv.errorsText(validateEnvelope.errors)}`;
-  }
   if (kind === "message") {
     if (typeof payload?.body !== "string" || payload.body.length === 0 || payload.body.length > 20000)
       return "message payload requires a body string of 1 to 20000 characters";
@@ -77,7 +100,11 @@ function payloadError(kind, payload) {
   }
   if (kind === "decline" || kind === "session_close") {
     const extra = Object.keys(payload ?? {}).filter((k) => k !== "reason");
-    return extra.length > 0 ? `unknown keys in ${kind} payload: ${extra.join(", ")}` : null;
+    if (extra.length > 0) return `unknown keys in ${kind} payload: ${extra.join(", ")}`;
+    const reason = payload?.reason;
+    return reason === undefined || (typeof reason === "string" && reason.length <= 500)
+      ? null
+      : "reason must be a string of at most 500 characters";
   }
   return null;
 }
@@ -312,6 +339,19 @@ async function buyerRespond(session, sessionId, kind, payload) {
       session.accepted = true;
       return;
     }
+    // An offer within 3% of the last counter waits for a person: v0.1 has no
+    // event that accepts one.
+    const ours = session.events.findLast((e) => e.actor === "buyer" && e.kind === "counter_offer")?.payload;
+    if (!DRAFT && ours) {
+      const whole = (o) => offerTotals(o).annual + offerTotals(o).once;
+      if (Math.abs(whole(payload) - whole(ours)) <= 0.03 * whole(ours)) {
+        await appendBuyerEvent(session, sessionId, "message", {
+          subject: "Offer parked for human approval",
+          body: "Your offer is within range of our position. A person decides every formal offer; nothing is accepted automatically.",
+        });
+        return;
+      }
+    }
     const counter = counterOffer(payload, session.round);
     if (DRAFT) counter.in_response_to = vendorEvent.event_hash; // RFC-005
     await appendBuyerEvent(session, sessionId, "counter_offer", counter);
@@ -342,11 +382,18 @@ function send(res, status, body) {
 
 function refuse(res) {
   // One uniform refusal for every authentication failure (section 3).
-  send(res, 401, { error: { code: "refused", message: "The request was refused." }, protocol: PROTOCOL });
+  send(res, 401, {
+    error: {
+      code: "refused",
+      message: "The request was refused.",
+      details: { server_time: new Date().toISOString() },
+    },
+    protocol: PROTOCOL,
+  });
 }
 
-function badRequest(res, message) {
-  send(res, 400, { error: { code: "bad_request", message }, protocol: PROTOCOL });
+function badRequest(res, message, details) {
+  send(res, 400, { error: { code: "bad_request", message, ...(details ? { details } : {}) }, protocol: PROTOCOL });
 }
 
 async function readBody(req) {
@@ -407,6 +454,7 @@ const server = createServer(async (req, res) => {
       }
       return send(res, 200, {
         agent_id: agentId,
+        agent: { id: agentId, name: agent.name, status: "sandbox" },
         fingerprint: agent.fingerprint,
         status: "sandbox",
         protocol: PROTOCOL,
@@ -487,7 +535,7 @@ const server = createServer(async (req, res) => {
       }
 
       const sessionId = randomUUID();
-      const session = { events: [], agentId: agent.agentId, round: 0, closed: false, accepted: false };
+      const session = { events: [], agentId: agent.agentId, round: 0, closed: false, accepted: false, sent: new Set() };
       sessions.set(sessionId, session);
 
       const openPayload = {
@@ -521,10 +569,19 @@ const server = createServer(async (req, res) => {
       if (!session || session.agentId !== agent.agentId) return refuse(res);
       if (session.closed) return badRequest(res, "The session is closed.");
 
-      const { kind, payload, signature } = JSON.parse(rawBody || "{}");
-      const allowed = ["envelope", "offer", "counter_offer", "message", "decline", "session_close"];
-      if (DRAFT) allowed.push("accept");
+      const { kind, payload, signature, idempotency_key: key } = JSON.parse(rawBody || "{}");
+      if (key !== undefined && (typeof key !== "string" || !/^[\x21-\x7e]{8,100}$/.test(key)))
+        return badRequest(res, "idempotency_key must be 8 to 100 characters without spaces.");
+      const allowed = ["offer", "counter_offer", "message", "session_close"];
+      if (DRAFT) allowed.push("accept", "decline"); // decline is reserved in 0.1
       if (!allowed.includes(kind)) return badRequest(res, `kind must be one of ${allowed.join(", ")}.`);
+      // A repeated send is answered before anything else is judged, so an offer
+      // that expired meanwhile still gets the answer it already had.
+      const payloadHash = await sha256Hex(canonicalJson(payload));
+      const once = `${key}:${kind}:${payloadHash}`;
+      if (key && session.sent.has(once)) {
+        return send(res, 200, { duplicate: true, log: logDocument(eventsMatch[1], session, agent), protocol: PROTOCOL });
+      }
       const schemaError = payloadError(kind, payload);
       if (schemaError) return badRequest(res, schemaError);
       if (DRAFT && session.accepted && kind !== "message" && kind !== "session_close")
@@ -536,9 +593,9 @@ const server = createServer(async (req, res) => {
         if (!target)
           return badRequest(res, "accept.in_response_to does not reference an offer event in this session.");
       }
-      const payloadHash = await sha256Hex(canonicalJson(payload));
       if (!(await verify(agent.publicKey, String(signature ?? ""), `${PROTOCOL}\n${kind}\n${payloadHash}`)))
-        return badRequest(res, "The authorship signature does not verify.");
+        return badRequest(res, "The authorship signature does not verify.", { payload_hash: payloadHash });
+      if (key) session.sent.add(once);
 
       await appendEvent(session, eventsMatch[1], "vendor_agent", kind, payload, signature, agent.fingerprint);
       const before = session.events.length;

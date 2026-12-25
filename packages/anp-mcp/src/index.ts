@@ -178,7 +178,7 @@ server.registerTool(
       offer: z
         .record(z.unknown())
         .describe(
-          "Offer per offer.schema.json: currency, term_months, expires_at, line_items[], conditions?, notes?",
+          "Offer per offer.schema.json: currency, term_months, expires_at (still ahead), line_items[] each with price_period month, year or once, total_annual?, conditions?, notes?",
         ),
       counter: z
         .boolean()

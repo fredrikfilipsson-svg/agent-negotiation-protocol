@@ -6,14 +6,17 @@ the PATH."""
 import os
 import shutil
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from anp_client import (
+    AnpClientError,
     generate_identity,
     open_session,
     register,
@@ -39,13 +42,14 @@ ENVELOPE = {
 OFFER = {
     "currency": "USD",
     "term_months": 12,
-    "expires_at": "2027-01-01T00:00:00Z",
+    "expires_at": (datetime.now(timezone.utc) + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "line_items": [
         {
             "description": "Python client seats",
             "quantity": 25,
-            "unit": "seat/year",
+            "unit": "seat",
             "unit_price": 1200,
+            "price_period": "year",
             "currency": "USD",
         }
     ],
@@ -116,3 +120,50 @@ def test_full_negotiation_round_trip(mock_host):
     )
     assert verdict["ok"] is True
     assert verdict["verified_count"] == 4
+
+
+def test_repeats_and_unclear_offers(mock_host):
+    identity = generate_identity()
+    register(
+        mock_host,
+        identity,
+        {
+            "agent_name": "Python Repeat Test Agent",
+            "vendor_name": "Python Client Test Vendor",
+            "contact_email": "python@example.com",
+        },
+    )
+    session_id = open_session(mock_host, identity, ENVELOPE, {"sandbox": True})[
+        "session_id"
+    ]
+
+    def send(offer, key=None):
+        return send_event(mock_host, identity, session_id, "offer", offer, key)
+
+    first = send(OFFER, "offer-key-1")
+    assert send(OFFER, "offer-key-1")["events"] == first["events"]
+
+    line = {k: v for k, v in OFFER["line_items"][0].items() if k != "price_period"}
+    for bad, why in [
+        ({**OFFER, "line_items": [line]}, "price_period"),
+        ({**OFFER, "expires_at": "2026-01-01T00:00:00Z"}, "has passed"),
+        ({**OFFER, "total_annual": 1200}, "add up to 30000"),
+    ]:
+        with pytest.raises(AnpClientError, match=why):
+            send(bad)
+
+
+def test_quickstarts(mock_host):
+    examples = REPO_ROOT / "protocol" / "examples"
+    for command in (["node", "quickstart.mjs"], [sys.executable, "quickstart.py"]):
+        done = subprocess.run(
+            command,
+            cwd=examples,
+            env={**os.environ, "ANP_BASE": mock_host},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert done.returncode == 0, done.stderr
+        assert "1,056" in done.stdout
+        assert "parked for human approval" in done.stdout
