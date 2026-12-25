@@ -5,6 +5,7 @@ import { bodyOf, nameOf, no, peek } from "./wire.js";
 
 const FIRST_WAIT = 1000, LONGEST_WAIT = 60_000, POLL = 3000, LONGEST_POLL = 30_000;
 const GIVE_UP_ENDED = 50; // tries to deliver a last word nobody waits for
+const ASK_FIRST = "starting again, send it once more";
 const CHECKING = no("this lock was started again and first asks the other side where it left off");
 
 export function createService({ lock, books, kept, log = () => {} }) {
@@ -20,13 +21,16 @@ export function createService({ lock, books, kept, log = () => {} }) {
   const changed = (id) => { news.emit("change", id); soon(0); };
   const mine = (id) => { const j = lock.session(id).log.at(-1); return j && bodyOf(j).from === lock.domain ? j : null; };
 
+  /** The other side has been asked: this lock may sign here again, first of all an answer it owed when it stopped. */
+  function sure(id) { if (unsure.delete(id) && lock.owed(id)) changed(id); }
+
   /** A message from the network, or one brought by an answer. */
   async function take(jws) {
     const claim = peek(jws), known = lock.expects(claim);
     if (!known.ok) return known;
     if (claim.type !== "open" && unsure.has(claim.session)) {
       await sync(claim.session).catch(() => {});
-      if (unsure.has(claim.session)) return no("starting again, send it once more");
+      if (unsure.has(claim.session)) return no(ASK_FIRST);
     }
     // Before an approval, and at the start, the other company's file is read again; otherwise it may be 5 minutes old.
     const exact = ["open", "join", "approve"].includes(claim.type);
@@ -43,7 +47,7 @@ export function createService({ lock, books, kept, log = () => {} }) {
     await books.refresh(peer);
     const answer = await books.post(peer, lock.askSync(id));
     // Our very first message never reached them: there is nothing to catch up on, only something to deliver.
-    if (answer?.why === "no such session" && lock.session(id).state.phase === "opened") { unsure.delete(id); return; }
+    if (answer?.why === "no such session" && lock.session(id).state.phase === "opened") return sure(id);
     if (!answer?.ok) throw new Error(plain(answer?.why));
     await books.refresh(peer, answer.messages?.length ? 0 : undefined);
     const before = lock.session(id).log.length;
@@ -54,7 +58,7 @@ export function createService({ lock, books, kept, log = () => {} }) {
       return sync(id); // now read how it ended
     }
     if (!r.ok) throw new Error(r.why);
-    unsure.delete(id);
+    sure(id);
     if (lock.session(id).log.length !== before || lock.session(id).theirs) changed(id);
   }
 
@@ -62,10 +66,11 @@ export function createService({ lock, books, kept, log = () => {} }) {
     const claim = peek(jws, "negotiation-sync+json");
     if (!claim || lock.peerOf(claim.session) !== claim.from) return no("no such session");
     try { await books.refresh(claim.from); } catch { return no("your key file could not be read"); }
-    const r = lock.answerSync(jws);
+    let r = lock.answerSync(jws);
     if (!r.ok) return r;
     // They have no more than we do, so nothing of ours is missing. Or they have more: then our disk is an older copy.
-    if (unsure.delete(r.id) && r.behind) { lock.wakeFromBackup(r.id); changed(r.id); }
+    if (r.behind && unsure.delete(r.id)) { lock.wakeFromBackup(r.id); changed(r.id); }
+    if (unsure.has(r.id)) { sure(r.id); r = lock.answerSync(jws); } // with the answer that was owed, if there was one
     if (mine(r.id) && r.messages.includes(mine(r.id))) job(r.id).delivered = nameOf(mine(r.id));
     return { ok: true, messages: r.messages };
   }
@@ -82,6 +87,8 @@ export function createService({ lock, books, kept, log = () => {} }) {
     if (s.state.phase === "restored") { if (!s.theirs) await sync(id); return s.theirs ? Infinity : LONGEST_WAIT; }
     if (last && (j.delivered !== nameOf(last) || s.state.phase === "waiting")) {
       const answer = await books.post(peer, last);
+      // They started again and cannot reach us: our question is what tells them that nothing of theirs is missing.
+      if (answer?.why === ASK_FIRST && !books.get(lock.domain).endpoint) { await sync(id); return 0; }
       if (!answer?.ok) throw new Error(plain(answer?.why));
       j.delivered = nameOf(last);
       j.problem = null;

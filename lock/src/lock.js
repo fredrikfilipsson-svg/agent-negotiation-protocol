@@ -265,7 +265,7 @@ export function createLock({ domain, company, kid, key, policy, books, clock = D
       if (!both) return no("a key file could not be read");
       keep({ kind: "message", at: iso(t), jws, books: both });
       // The invitation was our yes to talking, so the lock answers at once.
-      return { ok: true, id: name, reply: send(sessions.get(name), "join", { party: company, ai: "yes", directory: books(domain).hash }).jws };
+      return { ok: true, id: name, reply: owed(name) };
     }
     if (body.type === "approve") {
       const want = { session: s.id, prev: body.prev, offer: body.data.offer, until: body.data.until, from: body.from };
@@ -275,8 +275,19 @@ export function createLock({ domain, company, kid, key, policy, books, clock = D
     const next = step(s.state, other(s.state.role), facts(body, name), t);
     if (!next.ok) return next;
     keep({ kind: "message", at: iso(t), jws });
-    if (s.state.phase === "owes_receipt") return { ok: true, id: s.id, reply: send(s, "receipt", { deal: s.state.deal }).jws };
-    return { ok: true, id: s.id };
+    return { ok: true, id: s.id, reply: owed(s.id) };
+  }
+
+  /**
+   * Signs what the lock answers by itself, a join or a receipt, if one is due. A lock killed right after it kept the
+   * other side's message still owes it: call this after a start too, but only once the other side has been asked.
+   */
+  function owed(id) {
+    const s = sessions.get(id);
+    if (s.state.turn !== s.state.role) return undefined;
+    if (s.state.phase === "opened") return send(s, "join", { party: company, ai: "yes", directory: pinned(s, domain).hash }).jws;
+    if (s.state.phase === "owes_receipt") return send(s, "receipt", { deal: s.state.deal }).jws;
+    return undefined;
   }
 
   /** The message right after `jws`, when it is one the lock itself wrote in answer: a join or a receipt. */
@@ -336,7 +347,7 @@ export function createLock({ domain, company, kid, key, policy, books, clock = D
   }
 
   return {
-    domain, ai, person, expects, receive, answerTo, askSync, answerSync, catchUp,
+    domain, ai, person, expects, receive, owed, answerTo, askSync, answerSync, catchUp,
     result: (id) => resultOf(sessions.get(id)),
     peerOf: (id) => sessions.get(id)?.peer,
     session: (id) => sessions.get(id),

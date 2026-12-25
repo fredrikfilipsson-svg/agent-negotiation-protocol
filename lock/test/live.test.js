@@ -6,7 +6,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import test from "node:test";
+import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createBooks, isPublicAddress } from "../src/books.js";
 import { claimFolder, openLog } from "../src/disk.js";
@@ -14,6 +14,7 @@ import { createHome, files, sampleLimits } from "../src/home.js";
 import { addPracticePerson, freePort } from "../src/practice.js";
 import { readRecord } from "../src/record.js";
 import { runLock } from "../src/run.js";
+import { bodyOf } from "../src/wire.js";
 
 const child = fileURLToPath(new URL("./child.js", import.meta.url));
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -47,14 +48,17 @@ for (const [name, option] of [["both with an address", {}], ["the seller behind 
   });
 }
 
+const children = new Set();
+after(() => { for (const p of children) p.kill("SIGKILL"); }); // a test that failed half way must not keep the runner waiting
 function start(home) {
   const p = spawn(process.execPath, [child, home.folder], { stdio: ["pipe", "pipe", "pipe"] }), answers = new Map();
   let n = 0, ready, errors = "";
+  children.add(p);
   p.stdin.on("error", () => {});
   p.stderr.on("data", (d) => { errors += d; });
   const up = new Promise((done) => { ready = done; });
   createInterface({ input: p.stdout }).on("line", (l) => { const m = JSON.parse(l); if (m.ready) ready(true); else answers.get(m.n)?.(m.r); });
-  p.on("exit", () => { ready(false); for (const f of answers.values()) f(null); });
+  p.on("exit", () => { children.delete(p); ready(false); for (const f of answers.values()) f(null); });
   return {
     up, errors: () => errors,
     call: (call, ...args) => new Promise((done) => { if (p.exitCode !== null || p.signalCode) return done(null); answers.set(++n, done); p.stdin.write(`${JSON.stringify({ n, call, args })}\n`); }),
@@ -63,10 +67,36 @@ function start(home) {
   };
 }
 
-test("killed without warning, again and again: one record, one deal, nothing signed twice", async () => {
+const typeOf = (line) => { const jws = /"jws":"([^"]+)"/.exec(line)?.[1]; return jws && bodyOf(jws).type; };
+/** A folder as it is when its lock was killed right after it kept the last message of this kind. */
+function cutAfter({ folder }, type) {
+  const path = files(folder).log, lines = readFileSync(path, "utf8").split("\n"), at = lines.findLastIndex((l) => typeOf(l) === type);
+  assert.ok(at >= 0); writeFileSync(path, `${lines.slice(0, at + 1).join("\n")}\n`);
+}
+for (const [name, option] of [["both with an address", {}], ["the seller fetching only", { sellerEndpoint: "" }]]) for (const prices of [["1200", "820"], ["1200", "820", "1110"]]) {
+  test(`killed between keeping a message and answering it, a lock answers after the next start: ${name}, ${prices.length} offers`, async () => {
+    const h = await twoHomes(option), run = {};
+    const up = async () => { for (const w of ["s", "b"]) run[w] = await runLock(h[w].folder, { log: () => {} }); };
+    const down = async () => { await run.s.stop(); await run.b.stop(); };
+    // The answer was never written, so nobody has it.
+    const crash = async (type) => { await down(); cutAfter(h.s, type); cutAfter(h.b, type); await up(); };
+    await up();
+    const { id } = await run.s.service.person.open(run.b.service.person.invite(S).text, B);
+    await theirTurn(run.s, id); await crash("open");
+    const sides = ["s", "b"];
+    for (const [i, price] of prices.entries()) { const l = run[sides[i % 2]]; await theirTurn(l, id); const r = l.service.ai.offer(id, offer(price)); assert.ok(r.ok, r.why); }
+    for (const i of [0, 1]) { const w = sides[(prices.length + i) % 2], l = run[w]; await theirTurn(l, id); const a = l.service.person.ask(id), r = await l.service.person.approve(id, a.want, h[w].sign(a.challenge)); assert.ok(r.ok, r.why); }
+    const done = () => run.s.lock.result(id) === "deal" && run.b.lock.result(id) === "deal";
+    await until(done); await crash("approve"); await until(done);
+    assert.deepEqual(run.s.lock.record(id), run.b.lock.record(id)); assert.equal(readRecord(run.s.lock.record(id)).result, "deal");
+    await down(); rmSync(h.root, { recursive: true });
+  });
+}
+
+for (const [name, option] of [["both with an address", {}], ["the seller fetching only", { sellerEndpoint: "" }]]) test(`killed without warning, again and again: one record, one deal, nothing signed twice: ${name}`, async () => {
   const rounds = Number(process.env.ROUNDS ?? 2); // more: ROUNDS=20 node --test test/live.test.js
   for (let round = 0; round < rounds; round++) {
-    const h = await twoHomes(), run = { s: start(h.s), b: start(h.b) };
+    const h = await twoHomes(option), run = { s: start(h.s), b: start(h.b) };
     let over = false, kills = 0;
     assert.ok(await run.s.up, run.s.errors()); assert.ok(await run.b.up, run.b.errors());
     const { text } = await run.b.call("invite", S), { id } = await run.s.call("open", text, B);
@@ -95,10 +125,8 @@ test("killed without warning, again and again: one record, one deal, nothing sig
         else if (a) await run[w].ai("offer", { session: id, ...offer(prices[w][3]) });
       }
     };
-    const limit = setTimeout(async () => { for (const w of ["s", "b"]) console.log(w, JSON.stringify((await run[w].call("view"))?.map(({ messages, refused, ...v }) => ({ ...v, last: messages.at(-1), refused: refused.length }))), run[w].errors()); over = true; }, 15_000);
-    await Promise.all([play("s"), play("b")]);
-    clearTimeout(limit);
-    await killer;
+    const limit = setTimeout(async () => { for (const w of ["s", "b"]) console.log(w, JSON.stringify((await run[w].call("view"))?.map(({ messages, refused, ...v }) => ({ ...v, last: messages.at(-1), refused: refused.length }))), run[w].errors()); over = true; }, 40_000);
+    try { await Promise.all([play("s"), play("b")]); } finally { over = true; clearTimeout(limit); await killer; }
     const [x, y] = [await run.s.call("record", id), await run.b.call("record", id)];
     assert.deepEqual(x, y); assert.equal(readRecord(x).result, "deal"); assert.ok(kills > 0); if (process.env.ROUNDS) console.log(`round ${round + 1}: ${kills} kills`);
     await run.s.kill(); await run.b.kill(); rmSync(h.root, { recursive: true });

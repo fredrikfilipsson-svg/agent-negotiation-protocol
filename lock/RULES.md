@@ -47,6 +47,7 @@ Body, exactly: `type`, `session`, `seq`, `prev`, `from`, `to`, `at`, `data`.
 - The same message again changes nothing and is answered with the same bytes.
 - **Catching up.** A signed question (`typ` = `negotiation-sync+json`: `session`, `have`, `from`, `to`, `at`) asks for the messages from number `have` on. It is good for 5 minutes, answered only to the other party, and never part of a record.
 - After every start, a lock signs nothing in an open session until the other side has answered that question, or has asked it. If the answer holds a message with our own signature that we do not know, our disk is an older copy.
+- A lock that was stopped between keeping a message and answering it still owes the join or the receipt. It writes it after the start, once the other side has been asked.
 - A lock woken from an older disk signs nothing more in its open sessions and says "unknown" until the other side's signed record shows the end.
 - Two different messages by one side with one `session` and `seq` are proof of double signing.
 
