@@ -72,3 +72,24 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  lock:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: lock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm test
+      - run: npm run prove
+      - run: pip install cryptography
+      - run: python python/tests/test_vectors.py
