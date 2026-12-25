@@ -1,5 +1,5 @@
 // The lock's memory: one file that only grows. A line is on the disk before its message leaves the computer.
-import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { sha } from "./wire.js";
 
@@ -37,8 +37,11 @@ export function openLog(path) {
     chain = mark;
     good = end + 1;
   }
+  if (bytes.length > good) { // through a door of its own: Windows does not shorten a file that is open for adding
+    const cut = openSync(path, "r+");
+    try { ftruncateSync(cut, good); fsyncSync(cut); } finally { closeSync(cut); }
+  }
   const fd = openSync(path, "a", 0o600);
-  if (fstatSync(fd).size > good) { ftruncateSync(fd, good); fsyncSync(fd); }
   syncFolder(dirname(path));
   let broken = false;
   return {

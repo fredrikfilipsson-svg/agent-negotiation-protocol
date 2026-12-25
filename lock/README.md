@@ -59,7 +59,7 @@ node src/cli.js start
 
 Leave out `--endpoint` if you have no address of your own. Your lock then fetches the answers, so it works behind a closed network. One of the two companies needs an address.
 
-**Keep the AI away from the lock.** Run the lock as another user, in a container or on another computer. The AI needs only the port and token in `ai.json`. An AI that can read your whole disk can read your limits.
+**Keep the AI away from the lock.** On Windows, keep the lock's folder in your own user folder: the lock cannot check there who else may read it. Run the lock as another user, in a container or on another computer. The AI needs only the port and token in `ai.json`. An AI that can read your whole disk can read your limits.
 
 **Put your own web server in front** of the network door for HTTPS, and limit there how often one address may call. The lock itself does not go out through a company proxy yet.
 

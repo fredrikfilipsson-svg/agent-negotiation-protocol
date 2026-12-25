@@ -90,4 +90,4 @@ WebAuthn. The challenge is SHA-256 over: `approve`, version, session, `prev`, of
 
 Checked by us: every order of messages up to the lengths printed by `test/prove.js`, with a network that drops, repeats and holds back, with a cheating side, and with a side restored from a backup; the attacks in `test/attacks.test.js` and on the window in `test/window.test.js`, and that each guard taken out is noticed (`test/bite.js`); two running locks over HTTP, killed at random moments; passkeys in Chromium with a virtual device; the official MCP and A2A clients; and a second program in Python that judged 200,000 random and broken cases the same.
 
-Not checked: two companies over the open internet, real security keys and phones, Windows and macOS, timing leaks, heavy load. **Nobody outside has read it.**
+Not checked: two companies over the open internet, real security keys and phones, the window on Windows and macOS (there only the tests ran, on machines of GitHub), timing leaks, heavy load. **Nobody outside has read it.**

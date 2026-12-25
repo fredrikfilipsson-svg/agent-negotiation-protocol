@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { createBooks, isPublicAddress } from "../src/books.js";
 import { claimFolder, openLog } from "../src/disk.js";
 import { createHome, files, sampleLimits } from "../src/home.js";
@@ -14,7 +15,7 @@ import { addPracticePerson, freePort } from "../src/practice.js";
 import { readRecord } from "../src/record.js";
 import { runLock } from "../src/run.js";
 
-const child = new URL("./child.js", import.meta.url).pathname;
+const child = fileURLToPath(new URL("./child.js", import.meta.url));
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 async function until(what, seconds = 20) {
   const end = Date.now() + seconds * 1000;
